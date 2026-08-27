@@ -1,0 +1,8 @@
+name: accelerator-rv32i
+compiler_exe: riscv64-linux-gnu-gcc
+objdump_exe: riscv64-linux-gnu-objdump
+ref_model_exe: sail_riscv_sim
+udb_config: accelerator-rv32i.yaml
+linker_script: link.ld
+dut_include_dir: .
+include_priv_tests: false

@@ -1,0 +1,26 @@
+# Verilator and simulation output
+obj_dir/
+obj_cpu_dir/
+obj_soc_dir/
+obj_cov_cpu/
+obj_cov_soc/
+*.vcd
+*.fst
+spike_trace.log
+
+# Coverage reports
+coverage.dat
+coverage_annotated/
+coverage_annotated_cpu/
+
+# Native build products
+*.o
+*.d
+*.a
+
+# Locally generated software images
+software/*.elf
+software/*.hex
+
+# ACT4 generated work area
+compliance/riscv-arch-test/work/
