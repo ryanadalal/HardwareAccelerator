@@ -68,7 +68,8 @@ SoC, or accelerator implementation.
 ## Requirements
 
 Install Verilator, GNU Make, an RV32-capable `riscv64-linux-gnu-gcc`,
-`riscv64-linux-gnu-objcopy`, and Spike for the CPU golden-model test.
+`riscv64-linux-gnu-objcopy`, Spike for the CPU golden-model test, and `sv2v`
+plus Yosys for synthesis reports.
 
 ## Run the tests
 
@@ -80,8 +81,30 @@ make run-custom
 make run-custom-soc
 make compare-sim
 make golden-cpu
+make synth-xilinx
 make coverage-soc
 ```
+
+`make synth-xilinx` converts the SystemVerilog with `sv2v`, then maps the CPU
+and complete SoC to XC7 6-input LUTs, Xilinx flip-flops, and DSPs. The mapped
+statistics are in `reports/cpu_xc7_stat.txt` and `reports/soc_xc7_stat.txt`;
+the memory inventories are in the matching `*_memory.txt` files, with JSON
+netlists beside them. The large asynchronous memories are retained as explicit
+memory black boxes for the LUT/FF report and counted separately by bit capacity;
+expanding them into muxes would not represent a practical FPGA memory
+implementation. Vivado is still required for device-specific Artix-7 or
+Kintex-7 BRAM packing, timing, and power reports.
+
+The current generated XC7 estimates are:
+
+| Top | LUT6 | Flip-flops | DSP48E1 | Memory bits |
+| --- | ---: | ---: | ---: | ---: |
+| CPU | 3,188 | 2,863 | 0 | 8,388,608 |
+| SoC | 9,858 | 8,165 | 267 | 9,437,184 |
+
+The LUT, flip-flop, and DSP values exclude the black-boxed memories; the
+memory-bit column records their exact capacity. Use Vivado with the target
+part and constraints for final BRAM/LUTRAM packing and utilization percentages.
 
 `make run-custom` assembles and runs `software/custom_sample.s` on the
 standalone CPU. The sample computes 6 times 7 using RV32I instructions and

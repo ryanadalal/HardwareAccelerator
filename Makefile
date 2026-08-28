@@ -27,6 +27,8 @@ WAVE_FILE  = waveform.vcd
 RISCV_PREFIX = riscv64-linux-gnu-
 CC           = $(RISCV_PREFIX)gcc
 OBJCOPY      = $(RISCV_PREFIX)objcopy
+SV2V         ?= sv2v
+YOSYS        ?= yosys
 
 AS_SRCS      = software/program.s
 SW_ELF       = software/program.elf
@@ -57,7 +59,7 @@ COREMARK_SUPPORT_SRCS = software/rv32i_arith.c
 VERILATOR       = verilator
 VERILATOR_FLAGS = -Wall -Wno-fatal -sv -Irtl/core --trace --public-flat-rw --cc $(RTL_SRCS) --exe $(CPP_TB) --top-module $(TOP_MODULE) --Mdir $(CPU_BUILD_DIR)
 
-.PHONY: all sim soc-sim soc-build compare-program compare-sim coremark golden-cpu coverage-soc coverage-cpu csr-test test-act run_hex run-custom run-custom-soc act-run waves clean
+.PHONY: all sim soc-sim soc-build compare-program compare-sim coremark golden-cpu synth-xilinx coverage-soc coverage-cpu csr-test test-act run_hex run-custom run-custom-soc act-run waves clean
 all: $(HEX_OUT)
 
 $(HEX_OUT): $(AS_SRCS) software/link.ld
@@ -112,6 +114,12 @@ golden-cpu: $(CPU_BUILD_DIR)/Vcpu $(COREMARK_ELF) $(COREMARK_HEX)
 	rm -f $$log_file; \
 	./$(CPU_BUILD_DIR)/Vcpu +hex=$(COREMARK_HEX) +max-cycles=250000000 +tohost=0x8000f000 || exit $$?; \
 	echo "COREMARK GOLDEN: PASS (Spike tohost=1, RTL tohost=1)"
+
+synth-xilinx:
+	mkdir -p reports/sv2v
+	$(SV2V) -D YOSYS -I rtl -I rtl/core --top cpu rtl/core/cpu.sv > reports/sv2v/cpu.v
+	$(SV2V) -D YOSYS -I rtl -I rtl/core --top soc_synth_top rtl/dma.sv rtl/soc_synth.sv > reports/sv2v/soc.v
+	$(YOSYS) -s synth.xilinx.ys
 
 coverage-soc: $(COMPARE_HEX)
 	$(VERILATOR) -Wall -Wno-fatal -sv -Irtl -Irtl/core --timing --coverage --coverage-line --coverage-toggle --coverage-expr --trace-coverage --public-flat-rw --Mdir obj_cov_soc --cc rtl/dma.sv rtl/soc.sv --exe sim/tb_soc.cpp --top-module soc --build -j 2

@@ -17,6 +17,7 @@ coverage_annotated_cpu/
 *.o
 *.d
 *.a
+abc.history
 
 # Locally generated software images
 software/*.elf

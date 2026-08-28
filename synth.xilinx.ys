@@ -1,0 +1,45 @@
+read_verilog -sv -DYOSYS -Irtl -Irtl/core reports/sv2v/cpu.v
+hierarchy -check -top cpu
+synth_xilinx -family xc7 -top cpu -flatten -noiopad -run begin:map_memory
+tee -o reports/cpu_xc7_memory.txt stat -top cpu
+select -module cpu
+select t:$mem_v2
+chtype -set blackbox
+select -clear
+simplemap t:$mux
+techmap -D LUT_SIZE=6 -map +/techmap.v -map +/xilinx/arith_map.v
+opt -fast
+abc -lut 6
+techmap -map +/xilinx/cells_map.v
+dfflegalize -cell $_DFFE_?P?P_ 01 -cell $_SDFFE_?P?P_ 01 -cell $_DLATCH_?P?_ 01
+techmap -map +/xilinx/ff_map.v
+clean
+proc
+select -module cpu
+write_json -selected reports/cpu_xc7.json
+select -clear
+tee -o reports/cpu_xc7_stat.txt stat -tech xilinx -top cpu
+
+design -reset
+
+read_verilog -sv -DYOSYS -Irtl -Irtl/core reports/sv2v/soc.v
+hierarchy -check -top soc_synth_top
+synth_xilinx -family xc7 -top soc_synth_top -flatten -noiopad -run begin:map_memory
+tee -o reports/soc_xc7_memory.txt stat -top soc_synth_top
+select -module soc_synth_top
+select t:$mem_v2
+chtype -set blackbox
+select -clear
+simplemap t:$mux
+techmap -D LUT_SIZE=6 -map +/techmap.v -map +/xilinx/arith_map.v
+opt -fast
+abc -lut 6
+techmap -map +/xilinx/cells_map.v
+dfflegalize -cell $_DFFE_?P?P_ 01 -cell $_SDFFE_?P?P_ 01 -cell $_DLATCH_?P?_ 01
+techmap -map +/xilinx/ff_map.v
+clean
+proc
+select -module soc_synth_top
+write_json -selected reports/soc_xc7.json
+select -clear
+tee -o reports/soc_xc7_stat.txt stat -tech xilinx -top soc_synth_top

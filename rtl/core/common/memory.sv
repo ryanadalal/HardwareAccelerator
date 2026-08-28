@@ -1,6 +1,10 @@
 module memory #(
     parameter int MEM_SIZE = 262144,
+`ifdef YOSYS
+    parameter HEX_FILE = "program.hex"
+`else
     parameter string HEX_FILE = "program.hex"
+`endif
 ) (
     input logic clk,
     input logic [31:0] instr_addr,
@@ -16,11 +20,13 @@ module memory #(
 );
 
   logic [31:0] mem[0:MEM_SIZE-1];
+`ifndef YOSYS
   string image_file;
   initial begin
     if (!$value$plusargs("hex=%s", image_file)) image_file = HEX_FILE;
     $readmemh(image_file, mem);
   end
+`endif
 
   assign instr_data = mem[instr_addr[19:2]];
 

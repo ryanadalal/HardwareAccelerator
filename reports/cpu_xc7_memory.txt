@@ -1,0 +1,42 @@
+
+4. Printing statistics.
+
+=== cpu ===
+
+        +----------Local Count, excluding submodules.
+        | 
+     1427 wires
+    16806 wire bits
+      337 public wires
+    10616 public wire bits
+       18 ports
+      391 port bits
+     1253 cells
+        4   $adff
+      106   $adffe
+       15   $alu
+      204   $and
+        3   $bmux
+      109   $eq
+        6   $lcu
+       37   $logic_and
+       15   $logic_not
+       49   $logic_or
+        1   $mem_v2
+      283   $mux
+        8   $ne
+       68   $not
+      135   $or
+       13   $pmux
+       68   $reduce_and
+       11   $reduce_bool
+       17   $reduce_or
+       14   $scopeinfo
+        2   $shift
+       15   $shiftx
+        3   $shl
+        1   $shr
+        1   $sshr
+       64   $xnor
+        1   $xor
+

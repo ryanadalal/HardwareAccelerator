@@ -5,16 +5,24 @@
 // the soc uses the riscv cpu + the accelerator (thru a mmio interface)
 
 module soc #(
+`ifdef YOSYS
+    parameter HEX_FILE = "program.hex"
+`else
     parameter string HEX_FILE = "program.hex"
+`endif
 ) (
     input logic clk,
-    input logic rst
+    input logic rst,
+    output logic [31:0] synth_observe
 );
   logic [31:0] cpu_imem_addr, cpu_imem_rdata;
   logic [31:0] cpu_dmem_addr, cpu_dmem_wdata, cpu_dmem_rdata;
   logic cpu_dmem_write_en, cpu_dmem_read_en;
   logic [1:0] cpu_dmem_size;
   logic cpu_dmem_load_unsigned;
+  logic [31:0] cpu_debug_pc, cpu_debug_inst, cpu_debug_alu_result;
+  logic [31:0] cpu_debug_bp_predictions, cpu_debug_bp_mispredicts;
+  logic [31:0] cpu_debug_bp_hits, cpu_debug_load_use_stalls;
   logic [31:0] ram_rdata;
   logic [31:0] mmio_rdata;
   logic [31:0] accelerator_c_rdata;
@@ -68,13 +76,13 @@ module soc #(
       .data_memory_read_en(cpu_dmem_read_en),
       .data_memory_size(cpu_dmem_size),
       .data_memory_load_unsigned(cpu_dmem_load_unsigned),
-      .debug_pc(),
-      .debug_inst(),
-      .debug_alu_result(),
-      .debug_bp_predictions(),
-      .debug_bp_mispredicts(),
-      .debug_bp_hits(),
-      .debug_load_use_stalls()
+      .debug_pc(cpu_debug_pc),
+      .debug_inst(cpu_debug_inst),
+      .debug_alu_result(cpu_debug_alu_result),
+      .debug_bp_predictions(cpu_debug_bp_predictions),
+      .debug_bp_mispredicts(cpu_debug_bp_mispredicts),
+      .debug_bp_hits(cpu_debug_bp_hits),
+      .debug_load_use_stalls(cpu_debug_load_use_stalls)
   );
 
   always_ff @(posedge clk) begin
@@ -216,5 +224,17 @@ module soc #(
       .dma_start(dma_start),
       .dma_done(dma_done)
   );
+
+  assign synth_observe = cpu_debug_pc ^
+                         cpu_debug_inst ^
+                         cpu_debug_alu_result ^
+                         cpu_debug_bp_predictions ^
+                         cpu_debug_bp_mispredicts ^
+                         cpu_debug_bp_hits ^
+                         cpu_debug_load_use_stalls ^
+                         ram_rdata ^
+                         mmio_rdata ^
+                         accelerator_c_rdata ^
+                         {30'b0, dma_busy, accelerator_busy};
 
 endmodule

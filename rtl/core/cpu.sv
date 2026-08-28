@@ -16,7 +16,11 @@ import cpu_types::*;
 // riscv rv321 5 stage pipelined cpu
 
 module cpu #(
+`ifdef YOSYS
+    parameter HEX_FILE = "program.hex",
+`else
     parameter string HEX_FILE = "program.hex",
+`endif
     parameter bit INTERNAL_MEMORY = 1'b1
 ) (
     input logic clk,
