@@ -46,6 +46,9 @@ int ee_printf(const char *fmt, ...);
 #define PERFORMANCE_RUN 0
 #define VALIDATION_RUN 1
 #define PROFILE_RUN 0
-#define ITERATIONS 1
+#ifndef COREMARK_ITERATIONS
+#define COREMARK_ITERATIONS 1
+#endif
+#define ITERATIONS COREMARK_ITERATIONS
 
 #endif

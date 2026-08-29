@@ -1,99 +1,73 @@
-# RV32I CPU and Matrix Accelerator
+# RV32I CPU and 16x16 INT8 Matrix Accelerator
 
-This project contains a five-stage RV32I CPU, a 16x16 signed INT8 matrix
-accelerator, memory-mapped control registers, and a word-packed DMA engine.
+A five-stage RV32I CPU, a 16x16 signed INT8 matrix accelerator, memory-mapped control registers, and a word-packed DMA engine.
 
-## Main parts
+## Design specifications
 
-- `rtl/core/cpu.sv`: CPU top level. Connects the five pipeline stages, register
-  file, memory interface, branch prediction, hazards, CSR logic, and traps.
-- `rtl/core/common/cpu_types.svh`: package containing the packed structs used
-  for pipeline stages, ports, hazards, forwarding, CSR state, and wires.
-- `rtl/core/common/alu.sv`: combinational RV32I arithmetic and logic unit,
-  including arithmetic, shifts, comparisons, and bitwise operations.
-- `rtl/core/common/decoder.sv`: extracts opcode, register fields, function
-  fields, and sign-extended instruction immediates.
-- `rtl/core/common/control_unit.sv`: converts decoded instruction fields into
-  register, ALU, memory, branch, jump, CSR, and trap control signals.
-- `rtl/core/common/regfile.sv`: 32-entry RV32I register file with reset,
-  writeback bypassing, and a hardwired zero register.
-- `rtl/core/common/memory.sv`: little-endian instruction/data RAM with
-  asynchronous reads, clocked writes, byte/halfword/word accesses, sign or
-  zero extension, and misalignment detection.
-- `rtl/core/frontend/btb.sv`: 16-entry branch target buffer with target
-  prediction, two-bit branch counters, and prediction statistics.
-- `rtl/core/decode/decode.sv`: decode-stage module that combines the
-  decoder and control unit, reads CSR values, and checks instruction legality.
-- `rtl/core/execute/execute.sv`: execute-stage operand selection, EX/MEM
-  and MEM/WB forwarding, ALU operation, branch comparison, and jump targets.
-- `rtl/core/hazards/hazard.sv`: detects load-use hazards, selects
-  forwarding sources, and produces stall and flush controls.
-- `rtl/core/pipeline/pipeline_regs.sv`: clocked IF/ID, ID/EX, EX/MEM, and
-  MEM/WB pipeline-register modules.
-- `rtl/core/csr/csr.sv`: machine CSR storage, CSR read/modify/write
-  operations, exception state, trap causes, and `mret` handling.
-- `rtl/accelerator/accelerator.sv`: accelerator top level. Connects the
-  controller, systolic array, A/B input memories, and C result memory.
-- `rtl/accelerator/controller.sv`: sequences accelerator loading, computation,
-  and completion for the configured matrix dimensions.
-- `rtl/accelerator/array.sv`: instantiates and wires the 16x16 processing
-  element array and propagates matrix data through the systolic structure.
-- `rtl/accelerator/pe.sv`: processing element that performs signed INT8
-  multiply-accumulate operations and passes values to neighboring elements.
-- `rtl/dma.sv`: word-packed DMA engine that transfers 32-bit words in either
-  direction between CPU RAM and accelerator A, B, or C memory.
-- `rtl/mmio.sv`: memory-mapped control/status and DMA descriptor registers
-  used by the CPU to configure and start operations.
-- `rtl/soc.sv`: system integration top level connecting the CPU, RAM, DMA,
-  MMIO block, and accelerator, including address decoding.
-- `sim/tb_cpu.cpp`: standalone CPU testbench. Loads a HEX image into the CPU's
-  internal RAM, clocks the CPU, watches `tohost`, and reports pass/fail and
-  branch/load-use counters.
-- `sim/tb_soc.cpp`: full SoC testbench. Clocks the CPU, RAM, MMIO, DMA, and
-  accelerator together; it also checks matrix results and measures cycle and
-  host wall-clock intervals for comparison tests.
-- `software/accelerator_compare.s`: identical CPU/accelerator workload with
-  correctness checking and cycle/wall-clock measurements.
-- `software/custom_sample.s`: small standalone RV32I example for `run-custom`.
-- `software/custom_accelerator_sample.s`: DMA, accelerator, result-DMA, and
-  verification example for `run-custom-soc`.
-- `software/coremark_portme.c` and `software/coremark_start.s`: bare-metal
-  CoreMark port used to stress and validate the CPU.
+The CPU implements the RV32I base integer instruction set:
+- Five stages: instruction fetch (IF), instruction decode (ID), execute (EX), memory (MEM), and writeback (WB).
+- Thirty-two 32-bit integer registers, with `x0` hardwired to zero.
+- A 32-bit little-endian address/data interface and synchronous one-cycle instruction and data memory reads/writes.
+- Load-use hazard detection, pipeline stalls, flushes, and forwarding from later pipeline stages.
+- 16-entry BTB and two-bit direction counters.
+- Machine CSRs including `mstatus`, `mie`, `mtvec`, `mscratch`, `mepc`, `mcause`, `mtval`, and `mip`, plus `ecall`, `ebreak`, and `mret` handling.
+- Byte, halfword, and word loads/stores with sign extension or zero extension and misalignment detection.
 
-The file guide above covers every design `.sv` and `.svh` source under `rtl/`.
-The `.sv` and `.svh` files under `compliance/riscv-arch-test/` belong to the
-vendored ACT test and coverage infrastructure; they are not part of the CPU,
-SoC, or accelerator implementation.
+The SoC provides an integration layer for the CPU, RAM, and accelerator. The accelerator contains a 16x16 signed 8-bit systolic array. It consumes streamed A and B values for the configured K dimension and produces signed 32-bit C values. Accelerator A and B memories are byte addressed internally; C memory stores 32-bit result words.
+
+The CPU uses MMIO for control, status, and DMA descriptors. The custom DMA moves the matrix data to enable higher speeds. Transfers
+are packed as 32-bit little-endian words: each A/B word contains four INT8 elements, while each C word contains one INT32 result. The DMA is pipelined to allow simoltaneous reads and writes for different words.
+
+## Main File Structure
+
+* **`rtl/core/`**: **5-Stage RV32I CPU Core** — Contains the pipeline stages (frontend/BTB, decode, execute), common execution components (ALU, decoder, regfile, BRAM memory), pipeline registers, CSR logic, and the hazard/forwarding unit.
+* **`rtl/accelerator/`**: **16x16 Systolic Matrix Accelerator** — Contains the top-level accelerator wrapper, control state machine, 16x16 INT8 processing element (PE) array, and dedicated input/output matrix memories (A, B, and C).
+* **`rtl/`**: **SoC Top-Level & System Bus** — Integrates the CPU, memory, DMA engine, and accelerator via `soc.sv`, alongside the word-packed DMA controller (`dma.sv`) and MMIO address decoder (`mmio.sv`).
+* **`sim/`**: **Verilator Testbenches** — C++ simulation runners for standalone CPU execution (`tb_cpu.cpp`) and full SoC integration testing (`tb_soc.cpp`) with cycle and wall-clock performance tracking.
+* **`software/`**: **Bare-Metal Firmware & Benchmarks** — Assembly and C workloads used for validation and profiling, including the bare-metal CoreMark port, custom standalone test binaries, and CPU vs. accelerator comparison suites.
 
 ## Requirements
 
-Install Verilator, GNU Make, an RV32-capable `riscv64-linux-gnu-gcc`,
-`riscv64-linux-gnu-objcopy`, Spike for the CPU golden-model test, and `sv2v`
-plus Yosys for synthesis reports.
+- Verilator
+- GNU Make
+- RV32-capable `riscv64-linux-gnu-gcc`,
+- `riscv64-linux-gnu-objcopy`
+- Spike
+- `sv2v`
+- Yosys
 
-## Run the tests
+## Run the tests with Make
 
-From this directory:
+| Command | Purpose |
+| --- | --- |
+| `make sim` | Build and run the standalone CPU smoke test. |
+| `make soc-sim` | Build and run the default program on the complete SoC. |
+| `make compare-sim` | Run both identical matrix calculations, verify all 256 results, and report cycle and wall-clock speedups including DMA transfers. |
+| `make csr-test` | Run the machine CSR, `ecall`, trap, `mepc`, and `mret` regression. |
+| `make golden-cpu` | Run CoreMark on Spike and the RTL CPU, compare the `tohost` result, and report CPU performance statistics. |
+| `make golden-soc` | Run the same CoreMark image on Spike and the complete SoC, compare results, and report SoC performance statistics. |
+| `make coremark-soc` | Run the SoC CoreMark integration image, including its accelerator matrix check and performance markers. |
+| `make test-act` | Run the 39 generated RISC-V architectural compliance tests. |
+| `make act-run ACT_ELF=path/to/test.elf` | Convert and run one ACT ELF on the CPU simulator. |
+| `make run-custom` | Assemble and run `software/custom_sample.s` on the CPU. |
+| `make run-custom CUSTOM_PROGRAM=software/test.s` | Assemble and run a different CPU program. |
+| `make run-custom-soc` | Assemble and run `software/custom_accelerator_sample.s` on the SoC. |
+| `make run-custom-soc CUSTOM_SOC_PROGRAM=software/test.s` | Assemble and run a different SoC/accelerator program. |
+| `make run_hex TOHOST=0x80001000` | Run an already selected image with the CPU simulator. |
+| `make synth-xilinx` | Convert the CPU and SoC to Yosys-compatible Verilog and generate XC7 resource reports. |
+| `make coverage-cpu` | Run CPU simulation with Verilator coverage instrumentation. |
+| `make coverage-soc` | Run the SoC comparison with Verilator coverage instrumentation. |
+| `make clean` | Remove generated simulators, images, coverage files, and reports. |
+
+Useful variables include `MAX_CYCLES`, `TOHOST`, `COREMARK_ITERATIONS`,
+`COREMARK_FREQ_MHZ`, `COREMARK_OPT`, and `COREMARK_DIR`. For example:
 
 ```sh
-make sim
-make run-custom
-make run-custom-soc
-make compare-sim
-make golden-cpu
-make synth-xilinx
-make coverage-soc
+make run-custom CUSTOM_PROGRAM=software/my_program.s MAX_CYCLES=200000
+make golden-cpu COREMARK_ITERATIONS=5 COREMARK_FREQ_MHZ=100
 ```
 
-`make synth-xilinx` converts the SystemVerilog with `sv2v`, then maps the CPU
-and complete SoC to XC7 6-input LUTs, Xilinx flip-flops, and DSPs. The mapped
-statistics are in `reports/cpu_xc7_stat.txt` and `reports/soc_xc7_stat.txt`;
-the memory inventories are in the matching `*_memory.txt` files, with JSON
-netlists beside them. The large asynchronous memories are retained as explicit
-memory black boxes for the LUT/FF report and counted separately by bit capacity;
-expanding them into muxes would not represent a practical FPGA memory
-implementation. Vivado is still required for device-specific Artix-7 or
-Kintex-7 BRAM packing, timing, and power reports.
+## Physical Estimates
 
 The current generated XC7 estimates are:
 
@@ -102,9 +76,9 @@ The current generated XC7 estimates are:
 | CPU | 3,188 | 2,863 | 0 | 8,388,608 |
 | SoC | 9,858 | 8,165 | 267 | 9,437,184 |
 
-The LUT, flip-flop, and DSP values exclude the black-boxed memories; the
-memory-bit column records their exact capacity. Use Vivado with the target
-part and constraints for final BRAM/LUTRAM packing and utilization percentages.
+The LUT, flip-flop, and DSP values exclude BRAM.
+
+## Custom Programs
 
 `make run-custom` assembles and runs `software/custom_sample.s` on the
 standalone CPU. The sample computes 6 times 7 using RV32I instructions and
@@ -124,29 +98,6 @@ The custom program should use `software/link.ld`, define `_start`, and write
 to load two 16-byte vectors into accelerator memory, runs the accelerator with
 `K=1`, DMA-reads the 16x16 result back into CPU RAM, verifies every result in
 software, and writes `tohost=1` on success. Run another SoC program with:
-
-```sh
-make run-custom-soc CUSTOM_SOC_PROGRAM=software/your_program.s
-```
-
-`make golden-cpu` builds the installed CoreMark sources for RV32I, runs the
-image on Spike, and then runs the same image on the RTL CPU. CoreMark reports
-success through `tohost=1`; validation errors report `tohost=2`. Set
-`COREMARK_DIR=/path/to/coremark` if CoreMark is installed somewhere else.
-
-`make sim` runs the CPU smoke test. `make compare-sim` runs the same 16x16 by
-16x16 matrix multiplication on the CPU and accelerator, checks all 256
-results, and prints cycle and host wall-clock speedups. The accelerator
-measurement includes DMA input transfers, computation, and DMA result
-writeback.
-
-`make coverage-soc` writes `coverage.dat` and an annotated report in
-`coverage_annotated/`. Coverage is stimulus coverage, not a proof of
-correctness.
-
-The CPU uses PIO/MMIO for control and descriptors only. It writes accelerator
-start, matrix dimensions, DMA source/destination, transfer size, and start
-commands through the control registers; DMA performs the matrix data movement.
 
 ## DMA registers
 
@@ -168,11 +119,6 @@ DMA transfers use little-endian 32-bit words. A/B transfers unpack each word
 into four consecutive signed INT8 elements. C transfers move 32-bit result
 words into CPU RAM.
 
-## Clean generated files
-
-```sh
-make clean
-```
 
 The compliance directory is retained because it is the external RISC-V test
 suite used by `scripts/run_act_tests.sh`.

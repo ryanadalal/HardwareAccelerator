@@ -5,35 +5,36 @@
 
         +----------Local Count, excluding submodules.
         | 
-     1427 wires
-    16806 wire bits
-      337 public wires
-    10616 public wire bits
-       18 ports
-      391 port bits
-     1253 cells
-        4   $adff
-      106   $adffe
-       15   $alu
+     1527 wires
+    18383 wire bits
+      353 public wires
+    11547 public wire bits
+       19 ports
+      423 port bits
+     1387 cells
+        8   $adff
+      109   $adffe
+       19   $alu
       204   $and
         3   $bmux
-      109   $eq
+      114   $eq
         6   $lcu
-       37   $logic_and
-       15   $logic_not
-       49   $logic_or
+       63   $logic_and
+       20   $logic_not
+       55   $logic_or
         1   $mem_v2
-      283   $mux
-        8   $ne
-       68   $not
+      354   $mux
+       10   $ne
+       71   $not
       135   $or
-       13   $pmux
-       68   $reduce_and
-       11   $reduce_bool
+       11   $pmux
+       70   $reduce_and
+       12   $reduce_bool
        17   $reduce_or
-       14   $scopeinfo
+       15   $scopeinfo
+        1   $sdff
         2   $shift
-       15   $shiftx
+       17   $shiftx
         3   $shl
         1   $shr
         1   $sshr

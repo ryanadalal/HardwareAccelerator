@@ -1,3 +1,5 @@
+// chose mmio to avoid changing the cpu interface
+// future: for optimal speed could change the isa and use a single ram block
 module mmio (
     input logic clk,
     rst,
@@ -25,8 +27,8 @@ module mmio (
   logic [31:0] reg_a_addr;
   logic [31:0] reg_b_addr;
 
-  assign accelerator_start = write_en && (addr == 6'h00) && wdata[0];
-  assign accelerator_K_dim = reg_k_dim[15:0];
+  assign accelerator_start  = write_en && (addr == 6'h00) && wdata[0];
+  assign accelerator_K_dim  = reg_k_dim[15:0];
   assign accelerator_a_addr = reg_a_addr[15:0];
   assign accelerator_b_addr = reg_b_addr[15:0];
 
@@ -41,14 +43,14 @@ module mmio (
       dma_transfer_size <= 16'd0;
     end else if (write_en) begin
       case (addr)
-          6'h00:   reg_ctrl <= wdata;
-          6'h04:   reg_k_dim <= wdata;
-          6'h0C:   reg_a_addr <= wdata;
-          6'h10:   reg_b_addr <= wdata;
-          6'h20:   dma_src_addr <= wdata;
-          6'h24:   dma_dest_addr <= wdata;
-          6'h28:   dma_transfer_size <= wdata[15:0];
-          default: ;
+        6'h00:   reg_ctrl <= wdata;
+        6'h04:   reg_k_dim <= wdata;
+        6'h0C:   reg_a_addr <= wdata;
+        6'h10:   reg_b_addr <= wdata;
+        6'h20:   dma_src_addr <= wdata;
+        6'h24:   dma_dest_addr <= wdata;
+        6'h28:   dma_transfer_size <= wdata[15:0];
+        default: ;
       endcase
     end
   end

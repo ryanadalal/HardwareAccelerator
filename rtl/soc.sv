@@ -23,9 +23,11 @@ module soc #(
   logic [31:0] cpu_debug_pc, cpu_debug_inst, cpu_debug_alu_result;
   logic [31:0] cpu_debug_bp_predictions, cpu_debug_bp_mispredicts;
   logic [31:0] cpu_debug_bp_hits, cpu_debug_load_use_stalls;
+  logic [31:0] cpu_debug_instructions;
   logic [31:0] ram_rdata;
   logic [31:0] mmio_rdata;
-  logic [31:0] accelerator_c_rdata;
+  logic [31:0] cpu_mmio_rdata;
+  logic cpu_read_mmio;
   logic signed [7:0] accelerator_a_mem[0:65535];
   logic signed [7:0] accelerator_b_mem[0:65535];
   logic signed [31:0] accelerator_c_mem[0:255];
@@ -49,17 +51,24 @@ module soc #(
   // --- Address Decoding Logic ---
   // 0x8000_0000 - 0x800F_FFFF: Main RAM
   // 0x9000_0000 - 0x9000_003F: MMIO Registers (Accel + DMA)
-  // 0x9300_0000 - 0x9300_03FF: Direct PIO Read from Accelerator Matrix C
+  // 0x9300_0000 - 0x9300_03FF: Accelerator Matrix C (DMA source only)
   // NEED TO MOVE RAM TO BELOW 0x8 to enable larger RAM sizes
   // keep for now bc simpler for testing
   logic        sel_mmio;
-  logic        sel_accelerator_c;
 
   assign sel_mmio = (cpu_dmem_addr[31:16] == 16'h9000);
-  assign sel_accelerator_c = (cpu_dmem_addr[31:24] == 8'h93);
 
-  assign cpu_dmem_rdata = sel_mmio          ? mmio_rdata :
-                          sel_accelerator_c ? accelerator_c_rdata : ram_rdata;
+  assign cpu_dmem_rdata = cpu_read_mmio ? cpu_mmio_rdata : ram_rdata;
+
+  always_ff @(posedge clk) begin
+    if (rst) begin
+      cpu_mmio_rdata <= 32'b0;
+      cpu_read_mmio <= 1'b0;
+    end else begin
+      cpu_read_mmio <= cpu_dmem_read_en && sel_mmio;
+      if (cpu_dmem_read_en && sel_mmio) cpu_mmio_rdata <= mmio_rdata;
+    end
+  end
 
   cpu #(
       .HEX_FILE(HEX_FILE),
@@ -82,7 +91,8 @@ module soc #(
       .debug_bp_predictions(cpu_debug_bp_predictions),
       .debug_bp_mispredicts(cpu_debug_bp_mispredicts),
       .debug_bp_hits(cpu_debug_bp_hits),
-      .debug_load_use_stalls(cpu_debug_load_use_stalls)
+      .debug_load_use_stalls(cpu_debug_load_use_stalls),
+      .debug_instructions(cpu_debug_instructions)
   );
 
   always_ff @(posedge clk) begin
@@ -101,7 +111,7 @@ module soc #(
   assign dma_dest_cpu = (dma_write_addr[31:24] == 8'h80);
   assign final_ram_addr = dma_busy ? (dma_source_cpu ? dma_read_addr : dma_write_addr) : cpu_dmem_addr;
   assign final_ram_read_en = dma_busy ? (dma_source_cpu && dma_read_en) :
-                             (cpu_dmem_read_en && !sel_mmio && !sel_accelerator_c);
+                             (cpu_dmem_read_en && !sel_mmio);
 
   memory #(
       .MEM_SIZE(262144),
@@ -113,7 +123,7 @@ module soc #(
       .data_addr(final_ram_addr),
       .data_read_data(ram_rdata),
       .data_mem_write_en(dma_busy ? (dma_dest_cpu && dma_write_en) :
-                         (cpu_dmem_write_en && !sel_mmio && !sel_accelerator_c)),
+                         (cpu_dmem_write_en && !sel_mmio)),
       .data_mem_read_en(final_ram_read_en),
       .data_write_data(dma_busy ? dma_write_data : cpu_dmem_wdata),
       .data_size(dma_busy ? 2'd2 : cpu_dmem_size),
@@ -149,7 +159,6 @@ module soc #(
       end
     end
 
-    accelerator_c_rdata = accelerator_c_mem[cpu_dmem_addr[9:2]];
     dma_read_data = ram_rdata;
     if (dma_read_addr[31:24] == 8'h91)
       dma_read_data = {
@@ -232,9 +241,9 @@ module soc #(
                          cpu_debug_bp_mispredicts ^
                          cpu_debug_bp_hits ^
                          cpu_debug_load_use_stalls ^
+                         cpu_debug_instructions ^
                          ram_rdata ^
                          mmio_rdata ^
-                         accelerator_c_rdata ^
                          {30'b0, dma_busy, accelerator_busy};
 
 endmodule

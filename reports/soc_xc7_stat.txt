@@ -5,23 +5,23 @@
 
         +----------Local Count, excluding submodules.
         | 
-    16886 wires
-    87797 wire bits
-     7289 public wires
-    70685 public wire bits
+    16966 wires
+    89392 wire bits
+     7314 public wires
+    71791 public wire bits
         3 ports
        34 port bits
-    10407 cells
-        1   $_NOT_
-     9858   $lut
-      278   $scopeinfo
+    10680 cells
+       32   $_NOT_
+    10099   $lut
+      279   $scopeinfo
       267   DSP48E1
         3   blackbox
-     8446 submodules
-      281   CARRY4
-     2837   FDCE
+     8930 submodules
+      313   CARRY4
+     3045   FDCE
        26   FDPE
-     5302   FDRE
+     5546   FDRE
 
    Estimated number of LCs:          0
 
@@ -29,30 +29,30 @@
 
         +----------Count including submodules.
         | 
-    10407 soc_synth_top
+    10680 soc_synth_top
 
         +----------Count including submodules.
         | 
-    16886 wires
-    87797 wire bits
-     7289 public wires
-    70685 public wire bits
+    16966 wires
+    89392 wire bits
+     7314 public wires
+    71791 public wire bits
         3 ports
        34 port bits
         - memories
         - memory bits
         - processes
-    10407 cells
-        1   $_NOT_
-     9858   $lut
-      278   $scopeinfo
+    10680 cells
+       32   $_NOT_
+    10099   $lut
+      279   $scopeinfo
       267   DSP48E1
         3   blackbox
-     8446 submodules
-      281   CARRY4
-     2837   FDCE
+     8930 submodules
+      313   CARRY4
+     3045   FDCE
        26   FDPE
-     5302   FDRE
+     5546   FDRE
 
    Estimated number of LCs:          0
 

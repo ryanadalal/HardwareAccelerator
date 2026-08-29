@@ -23,15 +23,18 @@ package cpu_types;
     logic [31:0] mispredicts;
     logic [31:0] hits;
     logic [31:0] load_use_stalls;
+    logic [31:0] instructions;
   } performance_counters_t;
 
   typedef struct packed {
+    logic valid;
     logic [31:0] pc;
     logic [31:0] instruction;
     logic [31:0] pred_next_pc;
   } decode_stage_t;
 
   typedef struct packed {
+    logic valid;
     logic [31:0] pc;
     logic [31:0] imm;
     logic [31:0] rs1_data;
@@ -79,6 +82,7 @@ package cpu_types;
   } execute_control_wires_t;
 
   typedef struct packed {
+    logic valid;
     logic [31:0] alu_result;
     logic [31:0] rs2_data;
     logic [31:0] read_data;
@@ -92,7 +96,10 @@ package cpu_types;
     logic load_unsigned;
   } memory_stage_t;
 
+  typedef memory_stage_t memory_response_stage_t;
+
   typedef struct packed {
+    logic valid;
     logic [31:0] alu_result;
     logic [31:0] read_data;
     logic [4:0] rd;

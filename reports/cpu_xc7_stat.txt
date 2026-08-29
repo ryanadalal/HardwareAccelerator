@@ -5,21 +5,22 @@
 
         +----------Local Count, excluding submodules.
         | 
-     5833 wires
-    17492 wire bits
-      273 public wires
-    10418 public wire bits
-       18 ports
-      391 port bits
-     6066 cells
-     2863   $_NOT_
-     3188   $lut
-       14   $scopeinfo
+     6280 wires
+    19127 wire bits
+      287 public wires
+    11217 public wire bits
+       19 ports
+      423 port bits
+     6636 cells
+     3103   $_NOT_
+     3517   $lut
+       15   $scopeinfo
         1   blackbox
-     2985 submodules
-      122   CARRY4
-     2837   FDCE
+     3257 submodules
+      154   CARRY4
+     3045   FDCE
        26   FDPE
+       32   FDRE
 
    Estimated number of LCs:          0
 
@@ -27,28 +28,29 @@
 
         +----------Count including submodules.
         | 
-     6066 cpu
+     6636 cpu
 
         +----------Count including submodules.
         | 
-     5833 wires
-    17492 wire bits
-      273 public wires
-    10418 public wire bits
-       18 ports
-      391 port bits
+     6280 wires
+    19127 wire bits
+      287 public wires
+    11217 public wire bits
+       19 ports
+      423 port bits
         - memories
         - memory bits
         - processes
-     6066 cells
-     2863   $_NOT_
-     3188   $lut
-       14   $scopeinfo
+     6636 cells
+     3103   $_NOT_
+     3517   $lut
+       15   $scopeinfo
         1   blackbox
-     2985 submodules
-      122   CARRY4
-     2837   FDCE
+     3257 submodules
+      154   CARRY4
+     3045   FDCE
        26   FDPE
+       32   FDRE
 
    Estimated number of LCs:          0
 

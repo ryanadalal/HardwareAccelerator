@@ -3,8 +3,8 @@ import cpu_types::*;
 module execute (
     input execute_stage_t ex,
     input memory_stage_t mem,
+    input memory_response_stage_t mem_response,
     input forwarding_wires_t forwarding,
-    input logic [31:0] mem_read_data,
     input logic [31:0] wb_rd_data,
     output execute_alu_wires_t alu_wires,
     output logic [31:0] alu_result,
@@ -17,7 +17,8 @@ module execute (
     else if (ex.auipc_en) alu_wires.alu_operand_a = ex.pc;
     else begin
       case (forwarding.forward_a)
-        2'b10:   alu_wires.alu_operand_a = mem.mem_to_reg_sel ? mem_read_data : mem.alu_result;
+        2'b10:   alu_wires.alu_operand_a = mem.alu_result;
+        2'b11:   alu_wires.alu_operand_a = mem_response.alu_result;
         2'b01:   alu_wires.alu_operand_a = wb_rd_data;
         default: alu_wires.alu_operand_a = ex.rs1_data;
       endcase
@@ -26,7 +27,8 @@ module execute (
 
   always_comb begin
     case (forwarding.forward_b)
-      2'b10:   alu_wires.forwarded_rs2 = mem.mem_to_reg_sel ? mem_read_data : mem.alu_result;
+      2'b10:   alu_wires.forwarded_rs2 = mem.alu_result;
+      2'b11:   alu_wires.forwarded_rs2 = mem_response.alu_result;
       2'b01:   alu_wires.forwarded_rs2 = wb_rd_data;
       default: alu_wires.forwarded_rs2 = ex.rs2_data;
     endcase
@@ -34,9 +36,9 @@ module execute (
 
   assign alu_wires.alu_operand_b = ex.jump_en ? 32'd4 :
       (ex.alu_src_sel ? ex.imm : alu_wires.forwarded_rs2);
-  assign alu_wires.jump_base = (forwarding.forward_a == 2'b10) ?
-      (mem.mem_to_reg_sel ? mem_read_data : mem.alu_result) :
-      (forwarding.forward_a == 2'b01 ? wb_rd_data : ex.rs1_data);
+  assign alu_wires.jump_base = (forwarding.forward_a == 2'b10) ? mem.alu_result :
+      (forwarding.forward_a == 2'b11) ? mem_response.alu_result :
+      (forwarding.forward_a == 2'b01) ? wb_rd_data : ex.rs1_data;
 
   alu alu_inst (
       .a(alu_wires.alu_operand_a),

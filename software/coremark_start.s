@@ -18,7 +18,7 @@ spin:
 fail:
     li   t0, 0x8000f000
     li   t1, 2
-    sw   t1, 8(t0)
+    sw   t1, 0(t0)
 fail_spin:
     j    fail_spin
 

@@ -28,37 +28,31 @@ module memory #(
   end
 `endif
 
-  assign instr_data = mem[instr_addr[19:2]];
+  always_ff @(posedge clk) begin
+    instr_data <= mem[instr_addr[19:2]];
 
-  always_comb begin
-    data_read_data = 32'b0;
+    data_read_data <= 32'b0;
     if (data_mem_read_en) begin
       case (data_size)
         2'd0: begin
           if (data_load_unsigned)
-            data_read_data = {24'b0, mem[data_addr[19:2]][8*data_addr[1:0] +: 8]};
+            data_read_data <= {24'b0, mem[data_addr[19:2]][8*data_addr[1:0] +: 8]};
           else
-            data_read_data = {{24{mem[data_addr[19:2]][8*data_addr[1:0] + 7]}},
+            data_read_data <= {{24{mem[data_addr[19:2]][8*data_addr[1:0] + 7]}},
                               mem[data_addr[19:2]][8*data_addr[1:0] +: 8]};
         end
         2'd1: begin
           if (data_load_unsigned)
-            data_read_data = {16'b0, mem[data_addr[19:2]][8*data_addr[1:0] +: 16]};
+            data_read_data <= {16'b0, mem[data_addr[19:2]][8*data_addr[1:0] +: 16]};
           else
-            data_read_data = {{16{mem[data_addr[19:2]][8*data_addr[1:0] + 15]}},
+            data_read_data <= {{16{mem[data_addr[19:2]][8*data_addr[1:0] + 15]}},
                               mem[data_addr[19:2]][8*data_addr[1:0] +: 16]};
         end
-        2'd2: data_read_data = mem[data_addr[19:2]];
-        default: data_read_data = 32'b0;
+        2'd2: data_read_data <= mem[data_addr[19:2]];
+        default: data_read_data <= 32'b0;
       endcase
     end
-  end
 
-  assign data_misaligned = (data_mem_read_en || data_mem_write_en) &&
-    ((data_size == 2'd1 && data_addr[0]) ||
-     (data_size == 2'd2 && (|data_addr[1:0])));
-
-  always_ff @(posedge clk) begin
     if (data_mem_write_en && !data_misaligned) begin
       case (data_size)
         2'd0: mem[data_addr[19:2]][8*data_addr[1:0]+:8] <= data_write_data[7:0];
@@ -67,4 +61,8 @@ module memory #(
       endcase
     end
   end
+
+  assign data_misaligned = (data_mem_read_en || data_mem_write_en) &&
+    ((data_size == 2'd1 && data_addr[0]) ||
+     (data_size == 2'd2 && (|data_addr[1:0])));
 endmodule

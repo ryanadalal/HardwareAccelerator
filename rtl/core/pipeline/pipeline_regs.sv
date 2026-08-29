@@ -11,10 +11,12 @@ module if_id_register (
   );
   always_ff @(posedge clk or negedge rst_n) begin
     if (!rst_n) begin
+      stage.valid <= 1'b0;
       stage.pc <= 32'b0;
       stage.instruction <= 32'h0000_0013;
       stage.pred_next_pc <= 32'h8000_0004;
     end else if (flush || trap_taken) begin
+      stage.valid <= 1'b0;
       stage.pc <= 32'b0;
       stage.instruction <= 32'h0000_0013;
       stage.pred_next_pc <= 32'h8000_0004;
@@ -56,6 +58,18 @@ module mem_wb_register (
     input logic rst_n,
     input writeback_stage_t next_stage,
     output writeback_stage_t stage
+);
+  always_ff @(posedge clk or negedge rst_n) begin
+    if (!rst_n) stage <= '0;
+    else stage <= next_stage;
+  end
+endmodule
+
+module mem_response_register (
+    input logic clk,
+    input logic rst_n,
+    input memory_response_stage_t next_stage,
+    output memory_response_stage_t stage
 );
   always_ff @(posedge clk or negedge rst_n) begin
     if (!rst_n) stage <= '0;

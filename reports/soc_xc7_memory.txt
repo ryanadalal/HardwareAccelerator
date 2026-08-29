@@ -5,42 +5,43 @@
 
         +----------Local Count, excluding submodules.
         | 
-     9331 wires
-    85872 wire bits
-     7653 public wires
-    71649 public wire bits
+     9481 wires
+    88014 wire bits
+     7677 public wires
+    72760 public wire bits
         3 ports
        34 port bits
-     2711 cells
-        4   $adff
-      106   $adffe
-       52   $alu
-      245   $and
+     2902 cells
+        8   $adff
+      109   $adffe
+       55   $alu
+      248   $and
         3   $bmux
         1   $dff
-      136   $eq
+      144   $eq
         7   $lcu
-       51   $logic_and
-       23   $logic_not
-       51   $logic_or
+       86   $logic_and
+       30   $logic_not
+       60   $logic_or
+        1   $macc_v2
         3   $mem_v2
-      323   $mux
-       13   $ne
-       87   $not
+      405   $mux
+       18   $ne
+       92   $not
       145   $or
        15   $pmux
-       77   $reduce_and
-       13   $reduce_bool
-       24   $reduce_or
-      278   $scopeinfo
-      658   $sdff
-       11   $sdffe
+       83   $reduce_and
+       16   $reduce_bool
+       27   $reduce_or
+      279   $scopeinfo
+      661   $sdff
+       18   $sdffe
         3   $shift
-       19   $shiftx
+       21   $shiftx
         3   $shl
         1   $shr
         1   $sshr
        80   $xnor
-       11   $xor
+       12   $xor
       267   DSP48E1
 

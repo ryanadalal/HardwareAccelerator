@@ -37,6 +37,8 @@ COMPARE_ELF  = software/accelerator_compare.elf
 COMPARE_HEX  = software/accelerator_compare.hex
 COREMARK_DIR ?= /home/ryandalal/ncs/v3.0.1/modules/benchmark/coremark
 COREMARK_OPT ?= -O2
+COREMARK_ITERATIONS ?= 1
+COREMARK_FREQ_MHZ ?= 1
 COREMARK_ELF = software/coremark.elf
 COREMARK_HEX = software/coremark.hex
 CUSTOM_PROGRAM ?= software/custom_sample.s
@@ -59,7 +61,7 @@ COREMARK_SUPPORT_SRCS = software/rv32i_arith.c
 VERILATOR       = verilator
 VERILATOR_FLAGS = -Wall -Wno-fatal -sv -Irtl/core --trace --public-flat-rw --cc $(RTL_SRCS) --exe $(CPP_TB) --top-module $(TOP_MODULE) --Mdir $(CPU_BUILD_DIR)
 
-.PHONY: all sim soc-sim soc-build compare-program compare-sim coremark golden-cpu synth-xilinx coverage-soc coverage-cpu csr-test test-act run_hex run-custom run-custom-soc act-run waves clean
+.PHONY: all sim soc-sim soc-build compare-program compare-sim coremark-soc golden-cpu golden-soc synth-xilinx coverage-soc coverage-cpu csr-test test-act run_hex run-custom run-custom-soc act-run waves clean
 all: $(HEX_OUT)
 
 $(HEX_OUT): $(AS_SRCS) software/link.ld
@@ -93,27 +95,34 @@ compare-sim: $(SOC_BUILD_DIR)/Vsoc $(COMPARE_HEX)
 $(COREMARK_ELF): $(COREMARK_SRCS) $(COREMARK_SUPPORT_SRCS) software/coremark_portme.c software/coremark_start.s software/link.ld
 	@test -f "$(COREMARK_DIR)/coremark.h" || (echo "CoreMark sources not found; set COREMARK_DIR=/path/to/coremark"; exit 2)
 	$(CC) -march=rv32i -mabi=ilp32 -mno-relax $(COREMARK_OPT) -ffreestanding -fno-builtin -nostdlib \
-		-Isoftware -I$(COREMARK_DIR) -DTOTAL_DATA_SIZE=2000 \
+		-Isoftware -I$(COREMARK_DIR) -DTOTAL_DATA_SIZE=2000 -DCOREMARK_ITERATIONS=$(COREMARK_ITERATIONS) \
 		-T software/link.ld -Wl,--no-relax -o $@ $(COREMARK_SRCS) software/coremark_portme.c \
 		$(COREMARK_SUPPORT_SRCS) software/coremark_start.s
 
 $(COREMARK_HEX): $(COREMARK_ELF)
 	$(OBJCOPY) -O verilog --verilog-data-width=4 --change-addresses -0x80000000 $(COREMARK_ELF) $(COREMARK_HEX)
 
-coremark: $(COREMARK_ELF)
-	@log_file=$$(mktemp /tmp/rv32i-coremark.XXXXXX); \
-	spike --isa=rv32i --instructions=50000000 -l $(COREMARK_ELF) >$$log_file 2>&1 || true; \
-	if rg -q 'sw[[:space:]]+t1,[[:space:]]*8\(t0\)' $$log_file || ! rg -q 'sw[[:space:]]+t1,[[:space:]]*0\(t0\)' $$log_file; then cat $$log_file; rm -f $$log_file; exit 1; fi; \
-	rm -f $$log_file; \
-	echo "COREMARK SPIKE: PASS (tohost=1)"
-
 golden-cpu: $(CPU_BUILD_DIR)/Vcpu $(COREMARK_ELF) $(COREMARK_HEX)
 	@log_file=$$(mktemp /tmp/rv32i-coremark.XXXXXX); \
-	spike --isa=rv32i --instructions=50000000 -l $(COREMARK_ELF) >$$log_file 2>&1 || true; \
-	if rg -q 'sw[[:space:]]+t1,[[:space:]]*8\(t0\)' $$log_file || ! rg -q 'sw[[:space:]]+t1,[[:space:]]*0\(t0\)' $$log_file; then cat $$log_file; rm -f $$log_file; exit 1; fi; \
+	if ! spike --isa=rv32i --instructions=50000000 -l $(COREMARK_ELF) >$$log_file 2>&1; then cat $$log_file; rm -f $$log_file; exit 1; fi; \
 	rm -f $$log_file; \
-	./$(CPU_BUILD_DIR)/Vcpu +hex=$(COREMARK_HEX) +max-cycles=250000000 +tohost=0x8000f000 || exit $$?; \
+	./$(CPU_BUILD_DIR)/Vcpu +hex=$(COREMARK_HEX) +max-cycles=250000000 +tohost=0x8000f000 \
+		+perf-start=0x8000f008 +perf-stop=0x8000f00c +iterations=$(COREMARK_ITERATIONS) \
+		+freq-mhz=$(COREMARK_FREQ_MHZ) || exit $$?; \
 	echo "COREMARK GOLDEN: PASS (Spike tohost=1, RTL tohost=1)"
+
+golden-soc: $(SOC_BUILD_DIR)/Vsoc $(COREMARK_ELF) $(COREMARK_HEX)
+	@log_file=$$(mktemp /tmp/rv32i-coremark.XXXXXX); \
+	if ! spike --isa=rv32i --instructions=50000000 -l $(COREMARK_ELF) >$$log_file 2>&1; then cat $$log_file; rm -f $$log_file; exit 1; fi; \
+	rm -f $$log_file; \
+	./$(SOC_BUILD_DIR)/Vsoc +hex=$(COREMARK_HEX) +max-cycles=5000000 +tohost=0x8000f000 \
+		+perf-start=0x8000f008 +perf-stop=0x8000f00c +iterations=$(COREMARK_ITERATIONS) \
+		+freq-mhz=$(COREMARK_FREQ_MHZ) || exit $$?; \
+	echo "COREMARK SOC GOLDEN: PASS (Spike tohost=1, SoC RTL tohost=1)"
+
+coremark-soc: $(SOC_BUILD_DIR)/Vsoc $(COREMARK_HEX) $(COMPARE_HEX)
+	$(MAKE) golden-soc
+	$(MAKE) compare-sim
 
 synth-xilinx:
 	mkdir -p reports/sv2v

@@ -2,6 +2,8 @@
 #include "coremark_portme.h"
 
 #define COREMARK_STATUS_ADDR 0x8000f004u
+#define COREMARK_START_ADDR 0x8000f008u
+#define COREMARK_STOP_ADDR 0x8000f00cu
 
 volatile ee_s32 seed1_volatile = 0x3415;
 volatile ee_s32 seed2_volatile = 0x3415;
@@ -26,11 +28,13 @@ void portable_fini(core_portable *p)
 
 void start_time(void)
 {
+    *(volatile ee_u32 *)COREMARK_START_ADDR = 0xc0de0001u;
     start_ticks = 0;
 }
 
 void stop_time(void)
 {
+    *(volatile ee_u32 *)COREMARK_STOP_ADDR = 0xd00d0001u;
     stop_ticks = 10;
 }
 

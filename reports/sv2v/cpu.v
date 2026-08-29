@@ -11,12 +11,11 @@ module memory (
 	data_load_unsigned,
 	data_misaligned
 );
-	reg _sv2v_0;
 	parameter signed [31:0] MEM_SIZE = 262144;
 	parameter HEX_FILE = "program.hex";
 	input wire clk;
 	input wire [31:0] instr_addr;
-	output wire [31:0] instr_data;
+	output reg [31:0] instr_data;
 	input wire [31:0] data_addr;
 	input wire [31:0] data_write_data;
 	output reg [31:0] data_read_data;
@@ -26,36 +25,32 @@ module memory (
 	input wire data_load_unsigned;
 	output wire data_misaligned;
 	reg [31:0] mem [0:MEM_SIZE - 1];
-	assign instr_data = mem[instr_addr[19:2]];
-	always @(*) begin
-		if (_sv2v_0)
-			;
-		data_read_data = 32'b00000000000000000000000000000000;
+	always @(posedge clk) begin
+		instr_data <= mem[instr_addr[19:2]];
+		data_read_data <= 32'b00000000000000000000000000000000;
 		if (data_mem_read_en)
 			case (data_size)
 				2'd0:
 					if (data_load_unsigned)
-						data_read_data = {24'b000000000000000000000000, mem[data_addr[19:2]][8 * data_addr[1:0]+:8]};
+						data_read_data <= {24'b000000000000000000000000, mem[data_addr[19:2]][8 * data_addr[1:0]+:8]};
 					else
-						data_read_data = {{24 {mem[data_addr[19:2]][(8 * data_addr[1:0]) + 7]}}, mem[data_addr[19:2]][8 * data_addr[1:0]+:8]};
+						data_read_data <= {{24 {mem[data_addr[19:2]][(8 * data_addr[1:0]) + 7]}}, mem[data_addr[19:2]][8 * data_addr[1:0]+:8]};
 				2'd1:
 					if (data_load_unsigned)
-						data_read_data = {16'b0000000000000000, mem[data_addr[19:2]][8 * data_addr[1:0]+:16]};
+						data_read_data <= {16'b0000000000000000, mem[data_addr[19:2]][8 * data_addr[1:0]+:16]};
 					else
-						data_read_data = {{16 {mem[data_addr[19:2]][(8 * data_addr[1:0]) + 15]}}, mem[data_addr[19:2]][8 * data_addr[1:0]+:16]};
-				2'd2: data_read_data = mem[data_addr[19:2]];
-				default: data_read_data = 32'b00000000000000000000000000000000;
+						data_read_data <= {{16 {mem[data_addr[19:2]][(8 * data_addr[1:0]) + 15]}}, mem[data_addr[19:2]][8 * data_addr[1:0]+:16]};
+				2'd2: data_read_data <= mem[data_addr[19:2]];
+				default: data_read_data <= 32'b00000000000000000000000000000000;
 			endcase
-	end
-	assign data_misaligned = (data_mem_read_en || data_mem_write_en) && (((data_size == 2'd1) && data_addr[0]) || ((data_size == 2'd2) && |data_addr[1:0]));
-	always @(posedge clk)
 		if (data_mem_write_en && !data_misaligned)
 			case (data_size)
 				2'd0: mem[data_addr[19:2]][8 * data_addr[1:0]+:8] <= data_write_data[7:0];
 				2'd1: mem[data_addr[19:2]][8 * data_addr[1:0]+:16] <= data_write_data[15:0];
 				default: mem[data_addr[19:2]] <= data_write_data;
 			endcase
-	initial _sv2v_0 = 0;
+	end
+	assign data_misaligned = (data_mem_read_en || data_mem_write_en) && (((data_size == 2'd1) && data_addr[0]) || ((data_size == 2'd2) && |data_addr[1:0]));
 endmodule
 module alu (
 	a,
@@ -387,7 +382,7 @@ module btb (
 		else if (is_branch)
 			prediction_target = if_pc + {{19 {if_instruction[31]}}, if_instruction[31], if_instruction[7], if_instruction[30:25], if_instruction[11:8], 1'b0};
 	end
-	assign predict_taken = (if_instruction[6:0] == 7'b1101111) || (btb_hit && btb_counter[if_index][1]);
+	assign predict_taken = (btb_hit && is_branch) && btb_counter[if_index][1];
 	assign predicted_next_pc = (predict_taken ? prediction_target : if_pc + 32'd4);
 	always @(posedge clk or negedge rst_n)
 		if (!rst_n) begin
@@ -428,9 +423,11 @@ module btb (
 	initial _sv2v_0 = 0;
 endmodule
 module hazard (
+	id_valid,
 	decode,
 	ex,
 	mem,
+	mem_response,
 	wb,
 	ex_flush_redirect,
 	trap_taken,
@@ -439,10 +436,12 @@ module hazard (
 	load_use_hazard
 );
 	reg _sv2v_0;
+	input wire id_valid;
 	input wire [194:0] decode;
-	input wire [243:0] ex;
-	input wire [139:0] mem;
-	input wire [70:0] wb;
+	input wire [244:0] ex;
+	input wire [140:0] mem;
+	input wire [140:0] mem_response;
+	input wire [71:0] wb;
 	input wire ex_flush_redirect;
 	input wire trap_taken;
 	output reg [3:0] forwarding;
@@ -450,17 +449,22 @@ module hazard (
 	output wire load_use_hazard;
 	reg id_uses_rs1;
 	reg id_uses_rs2;
+	wire id_data_hazard;
 	always @(*) begin
 		if (_sv2v_0)
 			;
 		forwarding[3-:2] = 2'b00;
 		forwarding[1-:2] = 2'b00;
-		if ((mem[6] && (mem[11-:5] != 5'd0)) && (mem[11-:5] == ex[51-:5]))
+		if ((((mem[140] && mem[6]) && !mem[4]) && (mem[11-:5] != 5'd0)) && (mem[11-:5] == ex[51-:5]))
 			forwarding[3-:2] = 2'b10;
+		else if ((((mem_response[140] && mem_response[6]) && !mem_response[4]) && (mem_response[11-:5] != 5'd0)) && (mem_response[11-:5] == ex[51-:5]))
+			forwarding[3-:2] = 2'b11;
 		else if ((wb[1] && (wb[6-:5] != 5'd0)) && (wb[6-:5] == ex[51-:5]))
 			forwarding[3-:2] = 2'b01;
-		if ((mem[6] && (mem[11-:5] != 5'd0)) && (mem[11-:5] == ex[46-:5]))
+		if ((((mem[140] && mem[6]) && !mem[4]) && (mem[11-:5] != 5'd0)) && (mem[11-:5] == ex[46-:5]))
 			forwarding[1-:2] = 2'b10;
+		else if ((((mem_response[140] && mem_response[6]) && !mem_response[4]) && (mem_response[11-:5] != 5'd0)) && (mem_response[11-:5] == ex[46-:5]))
+			forwarding[1-:2] = 2'b11;
 		else if ((wb[1] && (wb[6-:5] != 5'd0)) && (wb[6-:5] == ex[46-:5]))
 			forwarding[1-:2] = 2'b01;
 	end
@@ -484,7 +488,8 @@ module hazard (
 				;
 		endcase
 	end
-	assign load_use_hazard = (ex[33] && (ex[41-:5] != 5'd0)) && ((id_uses_rs1 && (ex[41-:5] == decode[47-:5])) || (id_uses_rs2 && (ex[41-:5] == decode[42-:5])));
+	assign id_data_hazard = (id_valid && ((((ex[244] && ex[33]) && (ex[41-:5] != 5'd0)) || ((mem[140] && mem[4]) && (mem[11-:5] != 5'd0))) || ((mem_response[140] && mem_response[4]) && (mem_response[11-:5] != 5'd0)))) && ((id_uses_rs1 && ((((ex[244] && ex[33]) && (ex[41-:5] == decode[47-:5])) || ((mem[140] && mem[4]) && (mem[11-:5] == decode[47-:5]))) || ((mem_response[140] && mem_response[4]) && (mem_response[11-:5] == decode[47-:5])))) || (id_uses_rs2 && ((((ex[244] && ex[33]) && (ex[41-:5] == decode[42-:5])) || ((mem[140] && mem[4]) && (mem[11-:5] == decode[42-:5]))) || ((mem_response[140] && mem_response[4]) && (mem_response[11-:5] == decode[42-:5])))));
+	assign load_use_hazard = id_data_hazard;
 	assign hazard[3] = load_use_hazard;
 	assign hazard[2] = load_use_hazard;
 	assign hazard[1] = load_use_hazard || ex_flush_redirect;
@@ -505,15 +510,17 @@ module if_id_register (
 	input wire flush;
 	input wire trap_taken;
 	input wire stall;
-	input wire [95:0] next_stage;
-	output reg [95:0] stage;
+	input wire [96:0] next_stage;
+	output reg [96:0] stage;
 	always @(posedge clk or negedge rst_n)
 		if (!rst_n) begin
+			stage[96] <= 1'b0;
 			stage[95-:32] <= 32'b00000000000000000000000000000000;
 			stage[63-:32] <= 32'h00000013;
 			stage[31-:32] <= 32'h80000004;
 		end
 		else if (flush || trap_taken) begin
+			stage[96] <= 1'b0;
 			stage[95-:32] <= 32'b00000000000000000000000000000000;
 			stage[63-:32] <= 32'h00000013;
 			stage[31-:32] <= 32'h80000004;
@@ -533,8 +540,8 @@ module id_ex_register (
 	input wire rst_n;
 	input wire flush;
 	input wire trap_taken;
-	input wire [243:0] next_stage;
-	output reg [243:0] stage;
+	input wire [244:0] next_stage;
+	output reg [244:0] stage;
 	always @(posedge clk or negedge rst_n)
 		if (!rst_n)
 			stage <= 1'sb0;
@@ -551,8 +558,8 @@ module ex_mem_register (
 );
 	input wire clk;
 	input wire rst_n;
-	input wire [139:0] next_stage;
-	output reg [139:0] stage;
+	input wire [140:0] next_stage;
+	output reg [140:0] stage;
 	always @(posedge clk or negedge rst_n)
 		if (!rst_n)
 			stage <= 1'sb0;
@@ -567,8 +574,24 @@ module mem_wb_register (
 );
 	input wire clk;
 	input wire rst_n;
-	input wire [70:0] next_stage;
-	output reg [70:0] stage;
+	input wire [71:0] next_stage;
+	output reg [71:0] stage;
+	always @(posedge clk or negedge rst_n)
+		if (!rst_n)
+			stage <= 1'sb0;
+		else
+			stage <= next_stage;
+endmodule
+module mem_response_register (
+	clk,
+	rst_n,
+	next_stage,
+	stage
+);
+	input wire clk;
+	input wire rst_n;
+	input wire [140:0] next_stage;
+	output reg [140:0] stage;
 	always @(posedge clk or negedge rst_n)
 		if (!rst_n)
 			stage <= 1'sb0;
@@ -584,7 +607,7 @@ module decode (
 	illegal
 );
 	reg _sv2v_0;
-	input wire [95:0] stage;
+	input wire [96:0] stage;
 	input wire [287:0] csr;
 	input wire [31:0] rs1_data;
 	input wire [31:0] rs2_data;
@@ -742,18 +765,18 @@ endmodule
 module execute (
 	ex,
 	mem,
+	mem_response,
 	forwarding,
-	mem_read_data,
 	wb_rd_data,
 	alu_wires,
 	alu_result,
 	control
 );
 	reg _sv2v_0;
-	input wire [243:0] ex;
-	input wire [139:0] mem;
+	input wire [244:0] ex;
+	input wire [140:0] mem;
+	input wire [140:0] mem_response;
 	input wire [3:0] forwarding;
-	input wire [31:0] mem_read_data;
 	input wire [31:0] wb_rd_data;
 	output reg [127:0] alu_wires;
 	output wire [31:0] alu_result;
@@ -769,7 +792,8 @@ module execute (
 			alu_wires[127-:32] = ex[243-:32];
 		else
 			case (forwarding[3-:2])
-				2'b10: alu_wires[127-:32] = (mem[5] ? mem_read_data : mem[139-:32]);
+				2'b10: alu_wires[127-:32] = mem[139-:32];
+				2'b11: alu_wires[127-:32] = mem_response[139-:32];
 				2'b01: alu_wires[127-:32] = wb_rd_data;
 				default: alu_wires[127-:32] = ex[179-:32];
 			endcase
@@ -778,7 +802,8 @@ module execute (
 		if (_sv2v_0)
 			;
 		case (forwarding[1-:2])
-			2'b10: alu_wires[63-:32] = (mem[5] ? mem_read_data : mem[139-:32]);
+			2'b10: alu_wires[63-:32] = mem[139-:32];
+			2'b11: alu_wires[63-:32] = mem_response[139-:32];
 			2'b01: alu_wires[63-:32] = wb_rd_data;
 			default: alu_wires[63-:32] = ex[147-:32];
 		endcase
@@ -786,9 +811,9 @@ module execute (
 	wire [32:1] sv2v_tmp_DF07C;
 	assign sv2v_tmp_DF07C = (ex[30] ? 32'd4 : (ex[35] ? ex[211-:32] : alu_wires[63-:32]));
 	always @(*) alu_wires[95-:32] = sv2v_tmp_DF07C;
-	wire [32:1] sv2v_tmp_92A6F;
-	assign sv2v_tmp_92A6F = (forwarding[3-:2] == 2'b10 ? (mem[5] ? mem_read_data : mem[139-:32]) : (forwarding[3-:2] == 2'b01 ? wb_rd_data : ex[179-:32]));
-	always @(*) alu_wires[31-:32] = sv2v_tmp_92A6F;
+	wire [32:1] sv2v_tmp_7C43F;
+	assign sv2v_tmp_7C43F = (forwarding[3-:2] == 2'b10 ? mem[139-:32] : (forwarding[3-:2] == 2'b11 ? mem_response[139-:32] : (forwarding[3-:2] == 2'b01 ? wb_rd_data : ex[179-:32])));
+	always @(*) alu_wires[31-:32] = sv2v_tmp_7C43F;
 	alu alu_inst(
 		.a(alu_wires[127-:32]),
 		.b(alu_wires[95-:32]),
@@ -845,11 +870,11 @@ module csr (
 	reg _sv2v_0;
 	input wire clk;
 	input wire rst_n;
-	input wire [243:0] ex;
+	input wire [244:0] ex;
 	input wire [127:0] ex_alu;
 	input wire [67:0] ex_control;
-	input wire [139:0] mem;
-	input wire [95:0] id;
+	input wire [140:0] mem;
+	input wire [96:0] id;
 	input wire [194:0] decode;
 	input wire [1:0] trap_check;
 	input wire ex_instruction_misaligned;
@@ -955,7 +980,8 @@ module cpu (
 	debug_bp_predictions,
 	debug_bp_mispredicts,
 	debug_bp_hits,
-	debug_load_use_stalls
+	debug_load_use_stalls,
+	debug_instructions
 );
 	reg _sv2v_0;
 	parameter HEX_FILE = "program.hex";
@@ -978,22 +1004,24 @@ module cpu (
 	output wire [31:0] debug_bp_mispredicts;
 	output wire [31:0] debug_bp_hits;
 	output wire [31:0] debug_load_use_stalls;
+	output wire [31:0] debug_instructions;
 	wire [63:0] instruction_port;
 	wire [100:0] data_port;
-	wire [127:0] performance_counters;
-	wire [95:0] id;
-	wire [95:0] id_next;
+	wire [159:0] performance_counters;
+	wire [96:0] id;
+	reg [96:0] id_next;
 	wire [194:0] id_wires;
-	wire [243:0] ex;
-	reg [243:0] ex_next;
+	wire [244:0] ex;
+	reg [244:0] ex_next;
 	wire [127:0] ex_alu_wires;
 	wire [31:0] ex_alu_result;
 	wire [67:0] ex_control;
-	wire [139:0] mem;
-	reg [139:0] mem_next;
+	wire [140:0] mem;
+	reg [140:0] mem_next;
+	wire [140:0] mem_response;
 	wire [31:0] mem_wires;
-	wire [70:0] wb;
-	reg [70:0] wb_next;
+	wire [71:0] wb;
+	reg [71:0] wb_next;
 	wire [31:0] wb_wires;
 	wire [287:0] csr;
 	wire [65:0] csr_wires;
@@ -1002,8 +1030,12 @@ module cpu (
 	wire [3:0] forwarding;
 	wire [3:0] hazard;
 	reg [31:0] if_pc;
-	wire [31:0] next_pc;
+	reg [31:0] if_response_pc;
 	wire [31:0] if_instruction;
+	reg if_response_valid;
+	reg discard_in_flight;
+	reg [96:0] fetch_buffer;
+	reg fetch_buffer_valid;
 	wire [31:0] internal_instruction_memory_read_data;
 	wire [31:0] internal_datamemory_read_data;
 	wire [31:0] reg_rs1_data;
@@ -1020,11 +1052,15 @@ module cpu (
 	wire [31:0] bp_mispredicts;
 	wire [31:0] bp_hits;
 	reg [31:0] load_use_stalls;
+	reg [31:0] retired_instructions;
 	wire if_predict_taken;
 	wire if_btb_hit;
 	wire if_is_branch;
 	wire if_is_jump;
 	wire [31:0] if_predicted_next_pc;
+	wire btb_redirect_valid;
+	wire redirect_valid;
+	wire [31:0] redirect_target;
 	assign instruction_port[63-:32] = if_pc;
 	assign instruction_port[31-:32] = (INTERNAL_MEMORY ? internal_instruction_memory_read_data : instruction_memory_read_data);
 	assign instruction_memory_address = instruction_port[63-:32];
@@ -1059,13 +1095,23 @@ module cpu (
 		.data_load_unsigned(data_port[0]),
 		.data_misaligned()
 	);
-	assign id_next[95-:32] = if_pc;
-	assign id_next[63-:32] = if_instruction;
-	assign id_next[31-:32] = if_predicted_next_pc;
+	always @(*) begin
+		if (_sv2v_0)
+			;
+		id_next = 1'sb0;
+		if (fetch_buffer_valid)
+			id_next = fetch_buffer;
+		else begin
+			id_next[95-:32] = if_response_pc;
+			id_next[96] = if_response_valid && !discard_in_flight;
+			id_next[63-:32] = (discard_in_flight ? 32'h00000013 : if_instruction);
+			id_next[31-:32] = if_predicted_next_pc;
+		end
+	end
 	btb btb_inst(
 		.clk(clk),
 		.rst_n(rst_n),
-		.if_pc(if_pc),
+		.if_pc(if_response_pc),
 		.if_instruction(if_instruction),
 		.predicted_next_pc(if_predicted_next_pc),
 		.predict_taken(if_predict_taken),
@@ -1083,35 +1129,83 @@ module cpu (
 		.mispredicts(bp_mispredicts),
 		.hits(bp_hits)
 	);
-	assign next_pc = (ex_control[0] ? ex_control[35-:32] : if_predicted_next_pc);
 	assign ex_flush_redirect = ex_control[0] || ex[25];
+	assign btb_redirect_valid = (((if_response_valid && !discard_in_flight) && !fetch_buffer_valid) && !hazard[3]) && if_predict_taken;
+	assign redirect_valid = ex_flush_redirect || btb_redirect_valid;
+	assign redirect_target = (ex[25] ? csr[191-:32] : (ex_control[0] ? ex_control[35-:32] : if_predicted_next_pc));
 	always @(posedge clk or negedge rst_n)
-		if (!rst_n)
+		if (!rst_n) begin
 			if_pc <= 32'h80000000;
-		else if (trap_taken)
-			if_pc <= trap_vector;
-		else if (ex[25])
-			if_pc <= csr[191-:32];
-		else if (ex_flush_redirect)
-			if_pc <= ex_control[35-:32];
-		else if (!hazard[3])
-			if_pc <= next_pc;
-	assign debug_pc = if_pc;
+			if_response_pc <= 32'b00000000000000000000000000000000;
+			if_response_valid <= 1'b0;
+			discard_in_flight <= 1'b0;
+			fetch_buffer <= 1'sb0;
+			fetch_buffer_valid <= 1'b0;
+		end
+		else begin
+			if_response_pc <= if_pc;
+			if_response_valid <= 1'b1;
+			if (trap_taken) begin
+				if_pc <= trap_vector;
+				discard_in_flight <= 1'b1;
+				fetch_buffer_valid <= 1'b0;
+			end
+			else if (redirect_valid) begin
+				if_pc <= redirect_target;
+				discard_in_flight <= 1'b1;
+				fetch_buffer_valid <= 1'b0;
+			end
+			else if (discard_in_flight) begin
+				if (!hazard[3]) begin
+					discard_in_flight <= 1'b0;
+					if_pc <= if_pc + 32'd4;
+				end
+			end
+			else if (!hazard[3]) begin
+				if (fetch_buffer_valid) begin
+					if_pc <= fetch_buffer[95-:32] + 32'd4;
+					if_response_valid <= 1'b0;
+					fetch_buffer_valid <= 1'b0;
+				end
+				else if (!if_response_valid)
+					if_pc <= if_pc + 32'd4;
+				else
+					if_pc <= if_predicted_next_pc + 32'd4;
+			end
+			else begin
+				if (!fetch_buffer_valid && if_response_valid) begin
+					fetch_buffer[95-:32] <= if_response_pc;
+					fetch_buffer[63-:32] <= if_instruction;
+					fetch_buffer[31-:32] <= if_response_pc + 32'd4;
+					fetch_buffer[96] <= 1'b1;
+					fetch_buffer_valid <= 1'b1;
+				end
+				if_response_valid <= 1'b0;
+			end
+		end
+	assign debug_pc = if_response_pc;
 	assign debug_inst = if_instruction;
 	assign debug_alu_result = ex_alu_result;
-	assign performance_counters[127-:32] = bp_predictions;
-	assign performance_counters[95-:32] = bp_mispredicts;
-	assign performance_counters[63-:32] = bp_hits;
-	assign performance_counters[31-:32] = load_use_stalls;
-	assign debug_bp_predictions = performance_counters[127-:32];
-	assign debug_bp_mispredicts = performance_counters[95-:32];
-	assign debug_bp_hits = performance_counters[63-:32];
-	assign debug_load_use_stalls = performance_counters[31-:32];
+	assign performance_counters[159-:32] = bp_predictions;
+	assign performance_counters[127-:32] = bp_mispredicts;
+	assign performance_counters[95-:32] = bp_hits;
+	assign performance_counters[63-:32] = load_use_stalls;
+	assign performance_counters[31-:32] = retired_instructions;
+	assign debug_bp_predictions = performance_counters[159-:32];
+	assign debug_bp_mispredicts = performance_counters[127-:32];
+	assign debug_bp_hits = performance_counters[95-:32];
+	assign debug_load_use_stalls = performance_counters[63-:32];
+	assign debug_instructions = performance_counters[31-:32];
 	always @(posedge clk or negedge rst_n)
 		if (!rst_n)
 			load_use_stalls <= 32'b00000000000000000000000000000000;
 		else if (load_use_hazard)
 			load_use_stalls <= load_use_stalls + 1'b1;
+	always @(posedge clk or negedge rst_n)
+		if (!rst_n)
+			retired_instructions <= 32'b00000000000000000000000000000000;
+		else if (wb[71] && !trap_taken)
+			retired_instructions <= retired_instructions + 1'b1;
 	if_id_register if_id_reg(
 		.clk(clk),
 		.rst_n(rst_n),
@@ -1177,34 +1271,37 @@ module cpu (
 		if (_sv2v_0)
 			;
 		ex_next = 1'sb0;
-		ex_next[36] = id_wires[34];
-		ex_next[34] = id_wires[32];
-		ex_next[33] = id_wires[31];
-		ex_next[32] = id_wires[30];
-		ex_next[31] = id_wires[29];
-		ex_next[30] = id_wires[28];
-		ex_next[29] = id_wires[66-:7] == 7'b1100111;
-		ex_next[20-:2] = id_wires[20-:2];
-		ex_next[23] = id_wires[23];
-		ex_next[6-:3] = id_wires[37-:3];
-		ex_next[28] = id_wires[27];
-		ex_next[27] = id_wires[26];
-		ex_next[26] = id_wires[25];
-		ex_next[25] = id_wires[24];
-		ex_next[24] = id_wires[37];
-		ex_next[22-:2] = id_wires[22-:2];
-		ex_next[18-:12] = id_wires[18-:12];
-		ex_next[115-:32] = id_wires[98-:32];
-		ex_next[83-:32] = id[31-:32];
-		ex_next[35] = id_wires[33];
-		ex_next[3-:4] = id_wires[6-:4];
-		ex_next[243-:32] = id[95-:32];
-		ex_next[179-:32] = id_wires[162-:32];
-		ex_next[147-:32] = id_wires[130-:32];
-		ex_next[211-:32] = id_wires[194-:32];
-		ex_next[51-:5] = id_wires[47-:5];
-		ex_next[46-:5] = id_wires[42-:5];
-		ex_next[41-:5] = id_wires[52-:5];
+		if (id[96]) begin
+			ex_next[244] = 1'b1;
+			ex_next[36] = id_wires[34];
+			ex_next[34] = id_wires[32];
+			ex_next[33] = id_wires[31];
+			ex_next[32] = id_wires[30];
+			ex_next[31] = id_wires[29];
+			ex_next[30] = id_wires[28];
+			ex_next[29] = id_wires[66-:7] == 7'b1100111;
+			ex_next[20-:2] = id_wires[20-:2];
+			ex_next[23] = id_wires[23];
+			ex_next[6-:3] = id_wires[37-:3];
+			ex_next[28] = id_wires[27];
+			ex_next[27] = id_wires[26];
+			ex_next[26] = id_wires[25];
+			ex_next[25] = id_wires[24];
+			ex_next[24] = id_wires[37];
+			ex_next[22-:2] = id_wires[22-:2];
+			ex_next[18-:12] = id_wires[18-:12];
+			ex_next[115-:32] = id_wires[98-:32];
+			ex_next[83-:32] = id[31-:32];
+			ex_next[35] = id_wires[33];
+			ex_next[3-:4] = id_wires[6-:4];
+			ex_next[243-:32] = id[95-:32];
+			ex_next[179-:32] = id_wires[162-:32];
+			ex_next[147-:32] = id_wires[130-:32];
+			ex_next[211-:32] = id_wires[194-:32];
+			ex_next[51-:5] = id_wires[47-:5];
+			ex_next[46-:5] = id_wires[42-:5];
+			ex_next[41-:5] = id_wires[52-:5];
+		end
 	end
 	id_ex_register id_ex_reg(
 		.clk(clk),
@@ -1215,9 +1312,11 @@ module cpu (
 		.stage(ex)
 	);
 	hazard hazard_inst(
+		.id_valid(id[96]),
 		.decode(id_wires),
 		.ex(ex),
 		.mem(mem),
+		.mem_response(mem_response),
 		.wb(wb),
 		.ex_flush_redirect(ex_flush_redirect),
 		.trap_taken(trap_taken),
@@ -1228,8 +1327,8 @@ module cpu (
 	execute execute_inst(
 		.ex(ex),
 		.mem(mem),
+		.mem_response(mem_response),
 		.forwarding(forwarding),
-		.mem_read_data(mem_wires[31-:32]),
 		.wb_rd_data(wb_wires[31-:32]),
 		.alu_wires(ex_alu_wires),
 		.alu_result(ex_alu_result),
@@ -1239,16 +1338,19 @@ module cpu (
 		if (_sv2v_0)
 			;
 		mem_next = 1'sb0;
-		mem_next[6] = ex[36];
-		mem_next[5] = ex[34];
-		mem_next[4] = ex[33];
-		mem_next[3] = ex[32];
-		mem_next[2-:2] = ex[20-:2];
-		mem_next[0] = ex[23];
-		mem_next[139-:32] = (ex[26] ? ex[115-:32] : ex_alu_result);
-		mem_next[107-:32] = ex_alu_wires[63-:32];
-		mem_next[11-:5] = ex[41-:5];
-		mem_next[43-:32] = ex[243-:32];
+		if (ex[244]) begin
+			mem_next[140] = 1'b1;
+			mem_next[6] = ex[36];
+			mem_next[5] = ex[34];
+			mem_next[4] = ex[33];
+			mem_next[3] = ex[32];
+			mem_next[2-:2] = ex[20-:2];
+			mem_next[0] = ex[23];
+			mem_next[139-:32] = (ex[26] ? ex[115-:32] : ex_alu_result);
+			mem_next[107-:32] = ex_alu_wires[63-:32];
+			mem_next[11-:5] = ex[41-:5];
+			mem_next[43-:32] = ex[243-:32];
+		end
 	end
 	ex_mem_register ex_mem_reg(
 		.clk(clk),
@@ -1256,15 +1358,24 @@ module cpu (
 		.next_stage(mem_next),
 		.stage(mem)
 	);
+	mem_response_register mem_response_reg(
+		.clk(clk),
+		.rst_n(rst_n),
+		.next_stage(mem),
+		.stage(mem_response)
+	);
 	always @(*) begin
 		if (_sv2v_0)
 			;
 		wb_next = 1'sb0;
-		wb_next[1] = mem[6];
-		wb_next[0] = mem[5];
-		wb_next[70-:32] = mem[139-:32];
-		wb_next[38-:32] = mem_wires[31-:32];
-		wb_next[6-:5] = mem[11-:5];
+		if (mem_response[140]) begin
+			wb_next[71] = 1'b1;
+			wb_next[1] = mem_response[6];
+			wb_next[0] = mem_response[5];
+			wb_next[70-:32] = mem_response[139-:32];
+			wb_next[38-:32] = mem_wires[31-:32];
+			wb_next[6-:5] = mem_response[11-:5];
+		end
 	end
 	mem_wb_register mem_wb_reg(
 		.clk(clk),

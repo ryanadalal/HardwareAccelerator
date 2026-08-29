@@ -52,10 +52,7 @@ module btb #(
     end
   end
 
-  // for this cpu use dynamic branch prediction based on seen behavior
-  // predict taken on unconditional jumps and conditional brnaches previously taken
-  assign predict_taken = (if_instruction[6:0] == 7'b1101111) ||
-                          (btb_hit && btb_counter[if_index][1]);
+  assign predict_taken = btb_hit && is_branch && btb_counter[if_index][1];
   assign predicted_next_pc = predict_taken ? prediction_target : (if_pc + 32'd4);
 
 

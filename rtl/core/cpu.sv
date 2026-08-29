@@ -43,7 +43,8 @@ module cpu #(
     output logic [31:0] debug_bp_predictions,
     output logic [31:0] debug_bp_mispredicts,
     output logic [31:0] debug_bp_hits,
-    output logic [31:0] debug_load_use_stalls
+    output logic [31:0] debug_load_use_stalls,
+    output logic [31:0] debug_instructions
 );
 
   instruction_port_t instruction_port;
@@ -60,6 +61,7 @@ module cpu #(
   execute_control_wires_t ex_control;
   memory_stage_t mem;
   memory_stage_t mem_next;
+  memory_response_stage_t mem_response;
   memory_wires_t mem_wires;
   writeback_stage_t wb;
   writeback_stage_t wb_next;
@@ -72,8 +74,12 @@ module cpu #(
   hazard_control_t hazard;
 
   logic [31:0] if_pc;
-  logic [31:0] next_pc;
+  logic [31:0] if_response_pc;
   logic [31:0] if_instruction;
+  logic if_response_valid;
+  logic discard_in_flight;
+  decode_stage_t fetch_buffer;
+  logic fetch_buffer_valid;
   logic [31:0] internal_instruction_memory_read_data;
   logic [31:0] internal_datamemory_read_data;
   logic [31:0] reg_rs1_data;
@@ -90,11 +96,15 @@ module cpu #(
   logic [31:0] bp_mispredicts;
   logic [31:0] bp_hits;
   logic [31:0] load_use_stalls;
+  logic [31:0] retired_instructions;
   logic if_predict_taken;
   logic if_btb_hit;
   logic if_is_branch;
   logic if_is_jump;
   logic [31:0] if_predicted_next_pc;
+  logic btb_redirect_valid;
+  logic redirect_valid;
+  logic [31:0] redirect_target;
 
   assign instruction_port.address = if_pc;
   assign instruction_port.read_data = INTERNAL_MEMORY ?
@@ -135,14 +145,22 @@ module cpu #(
       .data_misaligned()
   );
 
-  assign id_next.pc = if_pc;
-  assign id_next.instruction = if_instruction;
-  assign id_next.pred_next_pc = if_predicted_next_pc;
+  always_comb begin
+    id_next = '0;
+    if (fetch_buffer_valid) begin
+      id_next = fetch_buffer;
+    end else begin
+      id_next.pc = if_response_pc;
+      id_next.valid = if_response_valid && !discard_in_flight;
+      id_next.instruction = discard_in_flight ? 32'h0000_0013 : if_instruction;
+      id_next.pred_next_pc = if_predicted_next_pc;
+    end
+  end
 
   btb btb_inst (
       .clk(clk),
       .rst_n(rst_n),
-      .if_pc(if_pc),
+      .if_pc(if_response_pc),
       .if_instruction(if_instruction),
       .predicted_next_pc(if_predicted_next_pc),
       .predict_taken(if_predict_taken),
@@ -161,32 +179,85 @@ module cpu #(
       .hits(bp_hits)
   );
 
-  assign next_pc = ex_control.mispredict ? ex_control.actual_next_pc : if_predicted_next_pc;
   assign ex_flush_redirect = ex_control.mispredict || ex.mret_en;
+  assign btb_redirect_valid = if_response_valid && !discard_in_flight &&
+      !fetch_buffer_valid && !hazard.stall_pc && if_predict_taken;
+  assign redirect_valid = ex_flush_redirect || btb_redirect_valid;
+  assign redirect_target = ex.mret_en ? csr.mepc :
+                           ex_control.mispredict ? ex_control.actual_next_pc :
+                           if_predicted_next_pc;
 
+  // use a buffer to hold instructions that arrive after deciding to stall
+  // use discard in flight to discard uneeded instructions already fetched
   always_ff @(posedge clk or negedge rst_n) begin
-    if (!rst_n) if_pc <= 32'h8000_0000;
-    else if (trap_taken) if_pc <= trap_vector;
-    else if (ex.mret_en) if_pc <= csr.mepc;
-    else if (ex_flush_redirect) if_pc <= ex_control.actual_next_pc;
-    else if (!hazard.stall_pc) if_pc <= next_pc;
+    if (!rst_n) begin
+      if_pc <= 32'h8000_0000;
+      if_response_pc <= 32'b0;
+      if_response_valid <= 1'b0;
+      discard_in_flight <= 1'b0;
+      fetch_buffer <= '0;
+      fetch_buffer_valid <= 1'b0;
+    end else begin
+      if_response_pc <= if_pc;
+      if_response_valid <= 1'b1;
+      if (trap_taken) begin
+        if_pc <= trap_vector;
+        discard_in_flight <= 1'b1;
+        fetch_buffer_valid <= 1'b0;
+      end else if (redirect_valid) begin
+        if_pc <= redirect_target;
+        discard_in_flight <= 1'b1;
+        fetch_buffer_valid <= 1'b0;
+      end else if (discard_in_flight) begin
+        if (!hazard.stall_pc) begin
+          discard_in_flight <= 1'b0;
+          if_pc <= if_pc + 32'd4;
+        end
+      end else if (!hazard.stall_pc) begin
+        if (fetch_buffer_valid) begin
+          if_pc <= fetch_buffer.pc + 32'd4;
+          if_response_valid <= 1'b0;
+          fetch_buffer_valid <= 1'b0;
+        end else if (!if_response_valid) begin
+          if_pc <= if_pc + 32'd4;
+        end else begin
+          if_pc <= if_predicted_next_pc + 32'd4;
+        end
+      end else begin
+        if (!fetch_buffer_valid && if_response_valid) begin
+          fetch_buffer.pc <= if_response_pc;
+          fetch_buffer.instruction <= if_instruction;
+          fetch_buffer.pred_next_pc <= if_response_pc + 32'd4;
+          fetch_buffer.valid <= 1'b1;
+          fetch_buffer_valid <= 1'b1;
+        end
+        if_response_valid <= 1'b0;
+      end
+    end
   end
 
-  assign debug_pc = if_pc;
+  assign debug_pc = if_response_pc;
   assign debug_inst = if_instruction;
   assign debug_alu_result = ex_alu_result;
   assign performance_counters.predictions = bp_predictions;
   assign performance_counters.mispredicts = bp_mispredicts;
   assign performance_counters.hits = bp_hits;
   assign performance_counters.load_use_stalls = load_use_stalls;
+  assign performance_counters.instructions = retired_instructions;
   assign debug_bp_predictions = performance_counters.predictions;
   assign debug_bp_mispredicts = performance_counters.mispredicts;
   assign debug_bp_hits = performance_counters.hits;
   assign debug_load_use_stalls = performance_counters.load_use_stalls;
+  assign debug_instructions = performance_counters.instructions;
 
   always_ff @(posedge clk or negedge rst_n) begin
     if (!rst_n) load_use_stalls <= 32'b0;
     else if (load_use_hazard) load_use_stalls <= load_use_stalls + 1'b1;
+  end
+
+  always_ff @(posedge clk or negedge rst_n) begin
+    if (!rst_n) retired_instructions <= 32'b0;
+    else if (wb.valid && !trap_taken) retired_instructions <= retired_instructions + 1'b1;
   end
 
   if_id_register if_id_reg (
@@ -258,34 +329,37 @@ module cpu #(
 
   always_comb begin
     ex_next = '0;
-    ex_next.reg_write_en = id_wires.reg_write_en;
-    ex_next.mem_to_reg_sel = id_wires.mem_to_reg_sel;
-    ex_next.mem_read_en = id_wires.mem_read_en;
-    ex_next.mem_write_en = id_wires.mem_write_en;
-    ex_next.branch_en = id_wires.branch_en;
-    ex_next.jump_en = id_wires.jump_en;
-    ex_next.jalr = (id_wires.opcode == 7'b1100111);
-    ex_next.mem_size = id_wires.mem_size;
-    ex_next.load_unsigned = id_wires.load_unsigned;
-    ex_next.funct3 = id_wires.funct3;
-    ex_next.lui_en = id_wires.lui_en;
-    ex_next.auipc_en = id_wires.auipc_en;
-    ex_next.csr_en = id_wires.csr_en;
-    ex_next.mret_en = id_wires.mret_en;
-    ex_next.csr_imm = id_wires.funct3[2];
-    ex_next.csr_cmd = id_wires.csr_cmd;
-    ex_next.csr_addr = id_wires.csr_addr;
-    ex_next.csr_rdata = id_wires.csr_rdata;
-    ex_next.pred_next_pc = id.pred_next_pc;
-    ex_next.alu_src_sel = id_wires.alu_src_sel;
-    ex_next.alu_ctrl = id_wires.alu_ctrl;
-    ex_next.pc = id.pc;
-    ex_next.rs1_data = id_wires.rs1_data;
-    ex_next.rs2_data = id_wires.rs2_data;
-    ex_next.imm = id_wires.imm;
-    ex_next.rs1 = id_wires.rs1;
-    ex_next.rs2 = id_wires.rs2;
-    ex_next.rd = id_wires.rd;
+    if (id.valid) begin
+      ex_next.valid = 1'b1;
+      ex_next.reg_write_en = id_wires.reg_write_en;
+      ex_next.mem_to_reg_sel = id_wires.mem_to_reg_sel;
+      ex_next.mem_read_en = id_wires.mem_read_en;
+      ex_next.mem_write_en = id_wires.mem_write_en;
+      ex_next.branch_en = id_wires.branch_en;
+      ex_next.jump_en = id_wires.jump_en;
+      ex_next.jalr = (id_wires.opcode == 7'b1100111);
+      ex_next.mem_size = id_wires.mem_size;
+      ex_next.load_unsigned = id_wires.load_unsigned;
+      ex_next.funct3 = id_wires.funct3;
+      ex_next.lui_en = id_wires.lui_en;
+      ex_next.auipc_en = id_wires.auipc_en;
+      ex_next.csr_en = id_wires.csr_en;
+      ex_next.mret_en = id_wires.mret_en;
+      ex_next.csr_imm = id_wires.funct3[2];
+      ex_next.csr_cmd = id_wires.csr_cmd;
+      ex_next.csr_addr = id_wires.csr_addr;
+      ex_next.csr_rdata = id_wires.csr_rdata;
+      ex_next.pred_next_pc = id.pred_next_pc;
+      ex_next.alu_src_sel = id_wires.alu_src_sel;
+      ex_next.alu_ctrl = id_wires.alu_ctrl;
+      ex_next.pc = id.pc;
+      ex_next.rs1_data = id_wires.rs1_data;
+      ex_next.rs2_data = id_wires.rs2_data;
+      ex_next.imm = id_wires.imm;
+      ex_next.rs1 = id_wires.rs1;
+      ex_next.rs2 = id_wires.rs2;
+      ex_next.rd = id_wires.rd;
+    end
   end
 
   id_ex_register id_ex_reg (
@@ -298,9 +372,11 @@ module cpu #(
   );
 
   hazard hazard_inst (
+      .id_valid(id.valid),
       .decode(id_wires),
       .ex(ex),
       .mem(mem),
+      .mem_response(mem_response),
       .wb(wb),
       .ex_flush_redirect(ex_flush_redirect),
       .trap_taken(trap_taken),
@@ -312,8 +388,8 @@ module cpu #(
   execute execute_inst (
       .ex(ex),
       .mem(mem),
+      .mem_response(mem_response),
       .forwarding(forwarding),
-      .mem_read_data(mem_wires.read_data),
       .wb_rd_data(wb_wires.rd_data),
       .alu_wires(ex_alu_wires),
       .alu_result(ex_alu_result),
@@ -322,16 +398,19 @@ module cpu #(
 
   always_comb begin
     mem_next = '0;
-    mem_next.reg_write_en = ex.reg_write_en;
-    mem_next.mem_to_reg_sel = ex.mem_to_reg_sel;
-    mem_next.mem_read_en = ex.mem_read_en;
-    mem_next.mem_write_en = ex.mem_write_en;
-    mem_next.size = ex.mem_size;
-    mem_next.load_unsigned = ex.load_unsigned;
-    mem_next.alu_result = ex.csr_en ? ex.csr_rdata : ex_alu_result;
-    mem_next.rs2_data = ex_alu_wires.forwarded_rs2;
-    mem_next.rd = ex.rd;
-    mem_next.pc = ex.pc;
+    if (ex.valid) begin
+      mem_next.valid = 1'b1;
+      mem_next.reg_write_en = ex.reg_write_en;
+      mem_next.mem_to_reg_sel = ex.mem_to_reg_sel;
+      mem_next.mem_read_en = ex.mem_read_en;
+      mem_next.mem_write_en = ex.mem_write_en;
+      mem_next.size = ex.mem_size;
+      mem_next.load_unsigned = ex.load_unsigned;
+      mem_next.alu_result = ex.csr_en ? ex.csr_rdata : ex_alu_result;
+      mem_next.rs2_data = ex_alu_wires.forwarded_rs2;
+      mem_next.rd = ex.rd;
+      mem_next.pc = ex.pc;
+    end
   end
 
   ex_mem_register ex_mem_reg (
@@ -341,13 +420,23 @@ module cpu #(
       .stage(mem)
   );
 
+  mem_response_register mem_response_reg (
+      .clk(clk),
+      .rst_n(rst_n),
+      .next_stage(mem),
+      .stage(mem_response)
+  );
+
   always_comb begin
     wb_next = '0;
-    wb_next.reg_write_en = mem.reg_write_en;
-    wb_next.mem_to_reg_sel = mem.mem_to_reg_sel;
-    wb_next.alu_result = mem.alu_result;
-    wb_next.read_data = mem_wires.read_data;
-    wb_next.rd = mem.rd;
+    if (mem_response.valid) begin
+      wb_next.valid = 1'b1;
+      wb_next.reg_write_en = mem_response.reg_write_en;
+      wb_next.mem_to_reg_sel = mem_response.mem_to_reg_sel;
+      wb_next.alu_result = mem_response.alu_result;
+      wb_next.read_data = mem_wires.read_data;
+      wb_next.rd = mem_response.rd;
+    end
   end
 
   mem_wb_register mem_wb_reg (

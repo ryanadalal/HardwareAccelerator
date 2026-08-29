@@ -2,7 +2,7 @@
 set -u
 
 elf_root=${1:-compliance/riscv-arch-test/work/accelerator-rv32i/elfs}
-sim=${SIM:-./obj_dir/Vcpu}
+sim=${SIM:-./obj_cpu_dir/Vcpu}
 nm=${NM:-riscv64-linux-gnu-nm}
 objcopy=${OBJCOPY:-riscv64-linux-gnu-objcopy}
 max_cycles=${MAX_CYCLES:-10000000}
