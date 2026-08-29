@@ -19,8 +19,7 @@ The CPU implements the RV32I base integer instruction set:
 
 The SoC provides an integration layer for the CPU, RAM, and accelerator. The accelerator contains a 16x16 signed 8-bit systolic array. It consumes streamed A and B values for the configured K dimension and produces signed 32-bit C values. Accelerator A and B memories are byte addressed internally; C memory stores 32-bit result words.
 
-The CPU uses MMIO for control, status, and DMA descriptors. The custom DMA moves the matrix data to enable higher speeds. Transfers
-are packed as 32-bit little-endian words: each A/B word contains four INT8 elements, while each C word contains one INT32 result. The DMA is pipelined to allow simoltaneous reads and writes for different words.
+The CPU uses MMIO for control, status, and DMA descriptors.
 
 ## Main File Structure
 
